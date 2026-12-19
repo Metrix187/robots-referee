@@ -25,7 +25,7 @@ The run in this post uses Swarmglass's public calibration dataset: 328 requests 
 
 ## Demo
 
-**Replay of the real runs:** {{demo_url}}
+**Replay of the real runs:** https://metrix187.github.io/robots-referee/
 
 The page is built from the same spans that went to Sentry. It shows both runs call by call: prompt sizes, the timeline, every tool call and every verdict against the answer key.
 
@@ -41,7 +41,7 @@ python -m referee report    # numbers, demo page
 
 ## Code
 
-{{repo_url}}
+https://github.com/Metrix187/robots-referee
 
 Swarmglass and its calibration dataset are my own earlier work, reused here as the thing the agent reads. Everything in the `referee/` folder was written for this challenge.
 
@@ -127,16 +127,26 @@ I ran the agent twice on the same data, with the same model and the same prompt.
 | Evidence the tools sent back (characters) | 153,254 | 3,250 |
 | Sentry trace id | `50ce47918f48472d8257ce4a3e74d6cc` | `c9f03f3f8031446d8381cabf1f4414af` |
 
-<!-- FILL: one short paragraph on cost. This was a local model, so say what Sentry's cost column showed for it (a number, zero, or nothing), in plain words, from the screenshot. If cost was empty, say that tokens are the cost measure here. Do not invent a price. -->
+The model ran on my own laptop, so nobody billed me per token.
+TODO(sky): open the AI Agents dashboard and look at the cost column for `qwen3:8b`. Write one or two sentences saying what it showed: a number, zero, or nothing. If it was empty, say that tokens are the cost measure here. Don't put a price on it.
 
 ### What went wrong
 
-<!-- FILL: write this section from runs/summary.md and what the Sentry trace shows. Use only what happened. Cover, in this order, whichever of these actually occurred:
-1. Prompt growth: quote the "Prompt size per model call" series for the naive run. Say what the largest prompt was (31,585 tokens) and which tool results caused it (the biggest single result was 34,208 characters from get_events). If input tokens stop growing at a round ceiling while referee.context_chars keeps climbing, say that the model's context window was silently cutting the conversation, and name the ceiling.
-2. Broken tool calls: list each one from the "Broken tool calls" part of summary.md, with the argument the model sent and the unhelpful error it got back, and how many extra model calls it took to recover.
-3. Wrong verdicts: name the groups the naive run got wrong (see the verdict table) and what the trace shows the model had in front of it when it decided.
-4. How the run ended: "all_verdicts_in". If it ran out of time or the endpoint returned an error, say so plainly.
-If the naive run went fine on some point, say that too. A clean result is still a result. -->
+**The prompt kept growing.** These are the input tokens for each model call in the first cut:
+
+483, 651, 11,642, 11,769, 14,798, 14,900, 24,334, 24,435, 24,705, 24,804, 24,898, 31,500, 31,585, 24,572, 24,654, 26,119, 26,202, 28,621
+
+Every `get_events` call dumped a whole group's raw rows into the conversation, and nothing ever came back out. The biggest single result was 34,208 characters from `get_events`. The largest prompt was 31,585 tokens.
+
+Then the prompt shrank. It went from 31,585 tokens on one call to 24,572 on the next. The agent never removes a message, so something cut the conversation.
+TODO(sky): in the naive trace, compare `referee.context_chars` with `gen_ai.usage.input_tokens` on the chat spans for turns 13 and 14. The run file shows the characters still rising (156,340 to 165,730) while the tokens fell. If Sentry shows the same thing, say plainly that the model's context window was silently cutting the conversation. Also look at turns 7 to 11: the characters climb from 81,728 to 122,121 while the tokens barely move.
+
+**No broken tool calls.** The model got every tool call right in both runs. The loose verdict tool never got a bad string.
+
+**Two wrong verdicts.** The first cut called `coordinated_swarm` "untested" when it was "ignored". It called `polite_searchbot` "ignored" when it was "obeyed". That second one is the only crawler in the set that did everything right, and the first cut flagged it.
+TODO(sky): check both in the naive trace (AI Spans or Conversations). The run file shows that the model never called `get_events` for `polite_searchbot`. It submitted that verdict in turn 10, right after `naive_crawler`, with the same reason word for word. For `coordinated_swarm` it read 26,677 characters of rows and said it saw no disallowed requests. Confirm both on screen before you write them in.
+
+**It finished.** The run ended with all verdicts in after 914.4 s. Almost all of that was spent inside model calls (914.2 s). The slowest call took 204.8 s, at turn 9.
 
 ### How I fixed it
 
@@ -147,7 +157,7 @@ The traces pointed at the tools, so I changed the tools and left the prompt alon
 
 ### What the fix did
 
-<!-- FILL: two or three sentences comparing the runs using the table above: input tokens (370,672 vs 32,314, a factor of 11.5), wall time (914.4 s vs 536.5 s), broken tool calls (0 vs 0), verdicts right (7 vs 9 of 9). If the lean run was not better on some measure, say so. -->
+Input tokens fell from 370,672 to 32,314, a factor of 11.5. Wall time went from 914.4 s to 536.5 s, and verdicts right from 7 to 9 of 9. Broken tool calls stayed at 0 vs 0, so the verdict-tool fix had nothing to fix in these runs. The lean run was not better everywhere: it wrote more output tokens (8,234 vs 6,905) and made one more model call (19 vs 18).
 
 | Group | Answer key | First cut | After the fix |
 |---|---|---|---|
@@ -195,9 +205,10 @@ The uncomfortable footnote: the answer key is about 60 lines of Python and uses 
 
 **Conversations.** Each run sets its own conversation id, so the Conversations view shows the entire run as one thread: the task, each tool call, each result, each verdict. It was the fastest way to read what the model was looking at when it made a call I disagreed with.
 
-**Broken tool calls.** <!-- FILL: one or two sentences with the real count and the real example from summary.md. If there were none in either run, say so and say what the error span and linked issue would have shown. -->
+**Broken tool calls.** There were none in either run. If there had been, the `execute_tool` span would have shown an `error` status with `error.type`, the arguments the model sent and the error it got back. The same call would also have shown up as a Sentry issue linked to that trace.
 
-**Wasted tokens.** `referee.result_chars` on tool spans is the attribute I'd add to any agent. Token counts live on the model call, but the waste is decided one span earlier, by whatever the tool returned. <!-- FILL: one sentence with the real numbers: the biggest tool result in the naive run and how many later model calls carried it. -->
+**Wasted tokens.** `referee.result_chars` on tool spans is the attribute I'd add to any agent. Token counts live on the model call, but the waste is decided one span earlier, by whatever the tool returned. In the first cut the biggest tool result was 34,208 characters from `get_events`.
+TODO(sky): finish that sentence with how many later model calls carried it. Find the `get_events` span with `referee.result_chars` 34,208 in the naive trace and count the chat spans after it. The run file puts it at turn 8, which would make it 10 calls. If the prompt got cut at turn 14, say that it was carried until the cut.
 
 ---
 
