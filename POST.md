@@ -1,6 +1,6 @@
 ---
 title: I pointed an AI referee at AI crawlers, then used Sentry to referee the referee
-published: false
+published: true
 tags: devchallenge, sentrychallenge, ai, python
 ---
 
@@ -142,7 +142,7 @@ This is where `referee.context_chars` earned its place. Every chat span records 
 
 It started earlier than that. Up to turn 8 the run held steady at about 3.4 characters per token. Then the 34,208-character `get_events` result landed. On turn 9 the agent sent 38,753 more characters than on turn 8, and the token count rose by 270. From there the ratio climbs to 4.9 and then 6.7. Nothing errored and nothing warned me: the local model's context window was silently cutting the conversation, and by the last call roughly half of what the agent sent never reached the model (my estimate from that 3.4 ratio).
 
-The fixed run never got near the limit. Its ratio stays flat at about 4.4 for all 19 calls.
+The fixed run never got near the limit. Its ratio rises smoothly from 1.8 to 4.4 over its 19 calls, with no sudden jump.
 
 **No broken tool calls.** The model got every tool call right in both runs. The loose verdict tool never got a bad string.
 
